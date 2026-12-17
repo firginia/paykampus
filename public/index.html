@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayKampus</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#16204a;--bg:#edf0f7;--card:#fff;--line:#d9deec;--mute:#5d6685;--gold:#ffb400;--ok:#12926b;--bad:#d6403a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'Plus Jakarta Sans',system-ui,sans-serif}
+header{background:var(--ink);color:#fff;padding:28px 5vw 64px}
+header h1{margin:0;font-size:30px;font-weight:800;letter-spacing:-.5px}
+header p{margin:4px 0 0;color:#b8c0e3;max-width:60ch}
+main{margin:-44px 5vw 40px;display:grid;gap:18px}
+.shards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.sh{background:var(--card);border-radius:16px;padding:16px 18px;border-top:6px solid var(--ok);position:relative;overflow:hidden}
+.sh.down{border-top-color:var(--bad);background:#fdf0ef}
+.sh b.no{position:absolute;right:14px;top:2px;font-size:64px;font-weight:800;color:var(--ink);opacity:.07}
+.sh .st{font-weight:800}.sh.down .st{color:var(--bad)}.sh .st{color:var(--ok)}
+.sh dl{margin:8px 0 0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:13px}
+.sh dt{color:var(--mute)}.sh dd{margin:0;font-weight:600;text-align:right}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}
+section{background:var(--card);border-radius:16px;padding:18px 20px}
+h2{margin:0 0 10px;font-size:17px;font-weight:800}
+.hint{color:var(--mute);font-size:13px;margin:-4px 0 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+input,select{font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:10px;min-width:0;flex:1;background:#fff;color:var(--ink)}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:9px 16px;background:var(--ink);color:#fff;cursor:pointer}
+button.gold{background:var(--gold);color:var(--ink)}button.ghost{background:#e6e9f4;color:var(--ink)}
+button:hover{filter:brightness(1.12)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.out{font-size:13px;background:#f5f7fc;border-radius:10px;padding:10px 12px;min-height:40px;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mute);font-weight:600}
+td.r,th.r{text-align:right}
+.bar{height:8px;border-radius:4px;background:var(--gold);margin-top:3px}
+.chk{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0 10px}.chk input{flex:none}
+#log{max-height:180px;overflow:auto;font-size:12.5px;font-family:ui-monospace,Consolas,monospace}
+#log div{padding:2px 0;border-bottom:1px dashed var(--line)}.e{color:var(--bad)}.g{color:var(--ok)}
+.tag{font-size:12px;background:#e6e9f4;border-radius:6px;padding:1px 7px;font-weight:600}
+</style>
+</head>
+<body>
+<header>
+  <h1>PayKampus</h1>
+  <p>Dompet digital kampus di atas database terdistribusi. Setiap dompet tersimpan di satu shard, dan transfer lintas shard dijamin atomik dengan Two-Phase Commit.</p>
+</header>
+<main>
+  <div class="shards" id="shards"></div>
+  <div class="grid">
+    <section>
+      <h2>Cari dompet</h2>
+      <p class="hint">Query satu shard: router memilih shard dari ID dompet.</p>
+      <div class="row"><input id="wid" type="number" placeholder="ID dompet (1-100)" value="7"><button onclick="findWallet()">Cari dompet</button></div>
+      <div class="out" id="wOut">Masukkan ID dompet lalu klik Cari dompet.</div>
+    </section>
+    <section>
+      <h2>Bayar ke merchant</h2>
+      <p class="hint">Satu shard, JOIN lokal ke tabel merchants (replika).</p>
+      <div class="row"><input id="pw" type="number" placeholder="ID dompet" value="7"><select id="pm"></select></div>
+      <div class="row"><input id="pa" type="number" placeholder="Nominal (Rp)" value="15000"><button class="gold" onclick="pay()">Bayar</button></div>
+      <div class="out" id="pOut"></div>
+    </section>
+    <section>
+      <h2>Transfer antar dompet</h2>
+      <p class="hint">Dua dompet di shard berbeda diproses dengan 2PC.</p>
+      <div class="row"><input id="tf" type="number" placeholder="Dari ID" value="1"><input id="tt" type="number" placeholder="Ke ID" value="2"><input id="ta" type="number" placeholder="Nominal" value="25000"></div>
+      <label class="chk"><input type="checkbox" id="tc">Matikan koordinator setelah fase prepare (demo in-doubt)</label>
+      <button class="gold" onclick="transfer()">Kirim transfer</button>
+      <div class="out" id="tOut" style="margin-top:10px"></div>
+    </section>
+    <section>
+      <h2>Transaksi menggantung (in-doubt)</h2>
+      <p class="hint">Isi pg_prepared_xacts di semua shard.</p>
+      <div id="prep" class="out">Tidak ada.</div>
+      <div class="row" style="margin-top:10px"><button onclick="recover('commit')">Commit semua</button><button class="ghost" onclick="recover('rollback')">Rollback semua</button></div>
+    </section>
+    <section>
+      <h2>Pengeluaran per kategori</h2>
+      <p class="hint">Scatter-gather: tiap shard menghitung, API menggabungkan.</p>
+      <div id="rep"></div>
+    </section>
+    <section>
+      <h2>Saldo terbesar</h2>
+      <p class="hint">Top 5 dari tiap shard, digabung dan diurutkan ulang.</p>
+      <table id="lb"></table>
+      <p class="hint" style="margin-top:10px">Total saldo beredar: <b id="tot">-</b></p>
+    </section>
+    <section>
+      <h2>Merchant <span class="tag" id="srv"></span></h2>
+      <table id="mer"></table>
+      <div class="row" style="margin-top:10px"><input id="mn" placeholder="Nama merchant"><input id="mc" placeholder="Kategori"><button onclick="addMerchant()">Tambah merchant</button></div>
+    </section>
+    <section>
+      <h2>Log</h2>
+      <div id="log"></div>
+    </section>
+  </div>
+</main>
+<script>
+const $=s=>document.querySelector(s), rp=n=>'Rp'+Number(n).toLocaleString('id-ID');
+async function api(p,b){const r=await fetch(p,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:undefined);
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j}
+function log(m,c=''){const d=document.createElement('div');d.className=c;d.textContent=new Date().toLocaleTimeString('id-ID')+'  '+m;$('#log').prepend(d)}
+async function run(out,fn){try{const r=await fn();return r}catch(e){$(out).textContent='Gagal: '+e.message;log(e.message,'e')}}
+
+async function stats(){
+  try{const s=await api('/stats');
+  $('#shards').innerHTML=s.shards.map(x=>`<div class="sh ${x.up?'':'down'}"><b class="no">${x.shard}</b>
+   <div class="st">Shard ${x.shard} ${x.up?'aktif':'mati'}</div>
+   <dl><dt>Port</dt><dd>${x.port}</dd>${x.up?`<dt>Dompet</dt><dd>${x.wallets}</dd><dt>Saldo</dt><dd>${rp(x.balance)}</dd><dt>Transaksi</dt><dd>${x.tx}</dd><dt>Respons</dt><dd>${x.ms} ms</dd>`:'<dt>Status</dt><dd>Tidak terhubung</dd>'}</dl></div>`).join('')}catch{}
+}
+async function side(){
+  try{const r=await api('/report');const mx=Math.max(1,...r.map(x=>x.total));
+   $('#rep').innerHTML=r.length?r.map(x=>`<div><div style="display:flex;justify-content:space-between"><span>${x.category} <span class="tag">${x.n}x</span></span><b>${rp(x.total)}</b></div><div class="bar" style="width:${x.total/mx*100}%"></div></div>`).join(''):'<div class="hint">Belum ada pembayaran. Jalankan node seed.js atau bayar ke merchant.</div>'}catch(e){$('#rep').textContent='Tidak tersedia: '+e.message}
+  try{const l=await api('/leaderboard');$('#lb').innerHTML='<tr><th>Pemilik</th><th>Shard</th><th class="r">Saldo</th></tr>'+l.map(x=>`<tr><td>${x.owner}</td><td>${x.shard}</td><td class="r">${rp(x.balance)}</td></tr>`).join('')}catch(e){$('#lb').innerHTML='<tr><td>Tidak tersedia: '+e.message+'</td></tr>'}
+  try{const t=await api('/total-balance');$('#tot').textContent=rp(t.total)}catch(e){$('#tot').textContent='tidak tersedia (ada shard mati)'}
+  try{const m=await api('/merchants');$('#srv').textContent='dibaca dari shard '+m.served_by;
+   $('#mer').innerHTML='<tr><th>ID</th><th>Nama</th><th>Kategori</th></tr>'+m.rows.map(x=>`<tr><td>${x.id}</td><td>${x.name}</td><td>${x.category}</td></tr>`).join('');
+   const cur=$('#pm').value;$('#pm').innerHTML=m.rows.map(x=>`<option value="${x.id}">${x.name}</option>`).join('');if(cur)$('#pm').value=cur}catch(e){$('#srv').textContent='semua replika mati'}
+  try{const p=await api('/admin/prepared');$('#prep').textContent=p.length?p.map(x=>`shard ${x.shard}: ${x.gid}`).join('\n'):'Tidak ada.'}catch{}
+}
+async function findWallet(){
+  const r=await run('#wOut',()=>api('/wallets/'+$('#wid').value));if(!r)return;
+  $('#wOut').textContent=`${r.wallet.owner} (${r.wallet.faculty})\nSaldo ${rp(r.wallet.balance)}, tersimpan di shard ${r.shard}\n\nTransaksi terakhir:\n`+(r.recent.map(t=>`${t.type} ${rp(t.amount)} ${t.merchant||''}`).join('\n')||'belum ada');
+  log(`Dompet ${r.wallet.id} dibaca dari shard ${r.shard}`);
+}
+async function pay(){
+  const r=await run('#pOut',()=>api('/pay',{wallet_id:+$('#pw').value,merchant_id:+$('#pm').value,amount:+$('#pa').value}));if(!r)return;
+  $('#pOut').textContent=`Pembayaran berhasil di shard ${r.shard}. Sisa saldo ${rp(r.balance)}.`;log('Pembayaran berhasil','g');refresh();
+}
+async function transfer(){
+  const r=await run('#tOut',()=>api('/transfer',{from:+$('#tf').value,to:+$('#tt').value,amount:+$('#ta').value,crash:$('#tc').checked}));if(!r)return;
+  if(r.crashed){$('#tOut').textContent='Koordinator mati setelah PREPARE. Transaksi menggantung: '+r.gids.join(', ')+'\nJalankan ulang server, lalu pilih Commit semua atau Rollback semua.';log('Koordinator crash','e');return}
+  $('#tOut').textContent=`Transfer berhasil (2PC, shard ${r.shards.join(' dan ')}). Transaksi ${r.txid}.`;log('Transfer 2PC berhasil','g');refresh();
+}
+async function recover(a){const r=await run('#prep',()=>api('/admin/recover',{action:a}));if(!r)return;log(`${a}: ${r.resolved.length} transaksi diselesaikan`,'g');refresh()}
+async function addMerchant(){
+  const id=Math.max(0,...[...document.querySelectorAll('#mer tr td:first-child')].map(x=>+x.textContent))+1;
+  const r=await run('#tOut',()=>api('/merchants',{id,name:$('#mn').value,category:$('#mc').value}));if(!r)return;
+  log(`Merchant ${id} ditulis ke semua shard (2PC)`,'g');refresh();
+}
+function refresh(){stats();side()}
+refresh();setInterval(stats,3000);setInterval(side,10000);
+</script>
+</body>
+</html>
